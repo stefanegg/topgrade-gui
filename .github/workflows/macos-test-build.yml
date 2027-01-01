@@ -22,6 +22,7 @@ jobs:
   build:
     if: github.repository == 'stefanegg/topgrade-gui'
     runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,11 +47,13 @@ jobs:
         env:
           MACOS_SIGNING_CERTIFICATE: ${{ secrets.MACOS_SIGNING_CERTIFICATE }}
           MACOS_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_SIGNING_CERTIFICATE_PASSWORD }}
+        timeout-minutes: 3
         run: scripts/macos-signing-setup.sh
 
       # createUpdaterArtifacts is switched off, so no updater key is needed and
       # no .tar.gz/.sig is produced.
       - name: Build
+        timeout-minutes: 20
         run: pnpm tauri build --bundles app,dmg --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
       - name: Verify signature
