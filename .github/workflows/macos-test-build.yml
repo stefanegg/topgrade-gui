@@ -1,0 +1,77 @@
+name: macOS test build
+
+# Builds and signs a macOS app from any ref WITHOUT publishing anything: no
+# tag, no GitHub Release, no latest.json, no updater artifacts (so the
+# auto-update feed can't be touched). Run it twice (different commits or the
+# same one) and compare the printed designated requirement / download the
+# "designated-requirement" artifacts: they must be identical.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to build
+        required: true
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'stefanegg/topgrade-gui'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0 # build.rs derives the version from tags
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: pnpm install --frozen-lockfile
+
+      - name: Set up macOS code signing
+        env:
+          MACOS_SIGNING_CERTIFICATE: ${{ secrets.MACOS_SIGNING_CERTIFICATE }}
+          MACOS_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_SIGNING_CERTIFICATE_PASSWORD }}
+        timeout-minutes: 3
+        run: scripts/macos-signing-setup.sh
+
+      # createUpdaterArtifacts is switched off, so no updater key is needed and
+      # no .tar.gz/.sig is produced.
+      - name: Build
+        timeout-minutes: 20
+        run: pnpm tauri build --bundles app,dmg --config '{"bundle":{"createUpdaterArtifacts":false}}'
+
+      - name: Verify signature
+        run: |
+          set -euo pipefail
+          app=$(find src-tauri/target -path '*/bundle/macos/*.app' -maxdepth 6 -type d | head -n1)
+          dmg=$(find src-tauri/target -path '*/bundle/dmg/*.dmg' -maxdepth 6 | head -n1)
+          mkdir out
+          { scripts/macos-verify-signature.sh "$app" out/designated-requirement.txt
+            scripts/macos-verify-signature.sh "$dmg" out/designated-requirement.txt; } 2>&1 | tee out/signature.txt
+          echo "commit: $(git rev-parse HEAD)" > out/commit.txt
+          cp "$dmg" out/
+          { echo "### macOS designated requirement"; echo '```'; sort -u out/designated-requirement.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-test-build-${{ github.run_id }}
+          path: out/
+          retention-days: 7
+
+      - name: Clean up macOS signing keychain
+        if: always()
+        run: scripts/macos-signing-cleanup.sh

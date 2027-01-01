@@ -75,6 +75,25 @@ Dev builds have a "Replay fixture…" menu that plays the logs in `src-tauri/tes
 
 To test input prompts (tray pulse, notification), run a fake topgrade that asks for a sudo password, a yes/no and a retry: `TOPGRADE_GUI_BIN="$PWD/scripts/fake-topgrade.sh" pnpm tauri dev`. Only debug builds honour the variable; `DELAY=<seconds>` sets the pause before each prompt (default 6).
 
+### macOS code signing
+
+macOS builds are signed with a self-signed certificate ("Topgrade GUI Code Signing", public part in `src-tauri/macos-signing/public-cert.pem`, SHA-1 `66:03:3E:96:51:C6:25:B9:89:4F:E7:D8:45:14:20:C8:61:AD:EC:3B`, expires 29 Dec 2036), with hardened runtime, not notarized. Every release therefore has the same designated requirement: `identifier "dev.topgradegui.desktop" and certificate root = H"<sha1 of the certificate>"` (codesign calls the certificate "root" because it is self-signed and its own anchor; it pins exactly this certificate). macOS ties privacy permissions (App Management etc.) to that requirement, so they survive updates.
+
+- Repository secrets: `MACOS_SIGNING_CERTIFICATE` (base64 of the password-protected `.p12`, created with macOS-compatible encryption, e.g. `openssl pkcs12 -export -legacy ...`) and `MACOS_SIGNING_CERTIFICATE_PASSWORD`. They are only used by `release.yml` and `macos-test-build.yml` (tag pushes and manual runs, never pull requests or forks). `scripts/macos-signing-setup.sh` imports them into a temporary keychain (every call time-limited, no trust-settings change, which can hang on a headless runner), allows `codesign` to use the key without prompts and checks the identity matches `public-cert.pem`; `scripts/macos-signing-cleanup.sh` removes it again.
+- The macOS release job fails before building (so it uploads nothing and never falls back to ad-hoc) if a secret is missing, the identity differs from the committed certificate, or a probe signature is ad-hoc or lacks the hardened runtime. After the build it verifies the app and dmg (designated requirement, hardened runtime, strict verification) and fails the job otherwise. The run prints `codesign -d -r-`, `codesign -dv` and the verification result (`scripts/macos-verify-signature.sh`).
+- Comparing two builds: run the **macOS test build** workflow (Actions, manual, input: ref) twice. It builds, signs and verifies but publishes nothing (no tag, release, `latest.json` or updater artifacts). The designated requirement is in each run summary and in the `designated-requirement.txt` artifact; they must be identical. Locally: `codesign -d -r- "/Applications/Topgrade GUI.app"`.
+
+**Rotating the certificate** (expiry, or the key leaked):
+
+1. Create a new code-signing certificate (CN `Topgrade GUI Code Signing`, Code Signing extended key usage) and export it as a `.p12`; keep the backup and the private key outside the repo.
+2. Replace `src-tauri/macos-signing/public-cert.pem` with the new public certificate and update the SHA-1 above (the scripts derive everything from the PEM).
+3. Update both repository secrets.
+4. Release as usual and check the printed designated requirement.
+
+After a rotation the designated requirement changes, so macOS treats the app as a new one. Users must: (a) update as usual (the updater signature is unchanged; the update installs, but macOS treats the app as new), (b) in System Settings → Privacy & Security remove the old "Topgrade GUI" entries (e.g. App Management) and allow the new one when asked. If the old certificate leaked, also tell users not to trust builds signed with it. Rotating is not needed for an expired certificate to keep already-installed apps running, but do it before expiry so updates stay consistent. The Tauri updater signature key is independent and unaffected.
+
+The first release that switches from ad-hoc to this certificate changes the requirement once, so users must remove the old App Management entry and allow the app once more.
+
 ## Versioning and releases
 
 The app version is derived from git tags at build time (`src-tauri/build.rs`) and shown in Settings: a tagged commit `v1.2.3` is `1.2.3`; later commits are `1.2.3-dev.N+gSHA`; uncommitted changes add `+dirty`. Without any `v*` tag it falls back to the version in `Cargo.toml`.

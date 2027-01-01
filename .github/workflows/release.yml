@@ -58,20 +58,47 @@ jobs:
             found
           ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
 
+      # Self-signed certificate in a temporary keychain. Fails the job, before
+      # anything is built or uploaded, if a secret is missing or the identity
+      # can't produce a certificate-based, hardened-runtime signature.
+      - name: Set up macOS code signing
+        if: runner.os == 'macOS'
+        env:
+          MACOS_SIGNING_CERTIFICATE: ${{ secrets.MACOS_SIGNING_CERTIFICATE }}
+          MACOS_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_SIGNING_CERTIFICATE_PASSWORD }}
+        timeout-minutes: 3
+        run: scripts/macos-signing-setup.sh
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Signs the update artifacts (latest.json is generated and uploaded too).
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
-          # Ad-hoc code signature for the macOS bundle (no Apple account): seals
-          # the bundle so it isn't reported as "damaged", but isn't notarized.
-          APPLE_SIGNING_IDENTITY: "-"
+          # macOS: APPLE_SIGNING_IDENTITY (certificate SHA-1) is exported by the
+          # setup step; not notarized (no Apple account).
         with:
           tagName: ${{ env.TAG }}
           releaseName: Topgrade GUI ${{ env.TAG }}
           releaseBody: See CHANGELOG.md.
           releaseDraft: false
+      - name: Verify macOS signature (app and dmg)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          app=$(find src-tauri/target -maxdepth 6 -path '*/bundle/macos/*.app' -type d | head -n1)
+          dmg=$(find src-tauri/target -maxdepth 6 -path '*/bundle/dmg/*.dmg' | head -n1)
+          [ -n "$app" ] && [ -n "$dmg" ] || { echo "::error::macOS bundle not found"; exit 1; }
+          : > "$RUNNER_TEMP/dr.txt"
+          scripts/macos-verify-signature.sh "$app" "$RUNNER_TEMP/dr.txt"
+          scripts/macos-verify-signature.sh "$dmg" "$RUNNER_TEMP/dr.txt"
+          { echo "### macOS designated requirement"; echo '```'; sort -u "$RUNNER_TEMP/dr.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up macOS signing keychain
+        if: always() && runner.os == 'macOS'
+        run: scripts/macos-signing-cleanup.sh
+
       - name: Use changelog section as release notes
         shell: bash
         env:
