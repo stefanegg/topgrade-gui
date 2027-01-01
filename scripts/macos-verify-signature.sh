@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# For a self-signed certificate codesign writes the chain anchor as "certificate root"
+# (the leaf is the root), not "certificate leaf"; both pin the same certificate.
 # Usage: macos-verify-signature.sh <Topgrade GUI.app | .dmg> [designated-requirement-out-file]
 # Prints the public signature details and fails unless the app is signed with
 # the committed certificate (stable designated requirement), hardened runtime
@@ -11,7 +13,7 @@ dr_out=${2:-}
 bundle_id=$(jq -r .identifier src-tauri/tauri.conf.json)
 sha1=$(openssl x509 -in src-tauri/macos-signing/public-cert.pem -noout -fingerprint -sha1 \
   | cut -d= -f2 | tr -d : | tr A-Z a-z)
-expected="designated => identifier \"$bundle_id\" and certificate leaf = H\"$sha1\""
+expected="designated => identifier \"$bundle_id\" and certificate root = H\"$sha1\""
 
 mnt=""
 cleanup() { [ -z "$mnt" ] || hdiutil detach "$mnt" -quiet || true; }

@@ -62,8 +62,8 @@ jobs:
           app=$(find src-tauri/target -path '*/bundle/macos/*.app' -maxdepth 6 -type d | head -n1)
           dmg=$(find src-tauri/target -path '*/bundle/dmg/*.dmg' -maxdepth 6 | head -n1)
           mkdir out
-          scripts/macos-verify-signature.sh "$app" out/designated-requirement.txt
-          scripts/macos-verify-signature.sh "$dmg" out/designated-requirement.txt
+          { scripts/macos-verify-signature.sh "$app" out/designated-requirement.txt
+            scripts/macos-verify-signature.sh "$dmg" out/designated-requirement.txt; } 2>&1 | tee out/signature.txt
           echo "commit: $(git rev-parse HEAD)" > out/commit.txt
           cp "$dmg" out/
           { echo "### macOS designated requirement"; echo '```'; sort -u out/designated-requirement.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
