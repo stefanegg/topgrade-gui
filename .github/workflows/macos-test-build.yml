@@ -6,6 +6,8 @@ name: macOS test build
 # same one) and compare the printed designated requirement / download the
 # "designated-requirement" artifacts: they must be identical.
 on:
+  push:
+    branches: [feature/xio-55-stable-macos-signing] # TEMPORARY, removed after the first test
   workflow_dispatch:
     inputs:
       ref:
@@ -18,11 +20,12 @@ permissions:
 
 jobs:
   build:
+    if: github.repository == 'stefanegg/topgrade-gui'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.ref || github.sha }}
           fetch-depth: 0 # build.rs derives the version from tags
           persist-credentials: false
 

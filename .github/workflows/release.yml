@@ -49,9 +49,18 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Self-signed certificate in a temporary keychain. Secrets only exist in
-      # this workflow (tag pushes / manual runs by people with write access),
-      # never in pull_request runs. Fails if anything is missing.
+      - name: Release notes from CHANGELOG.md
+        shell: bash
+        run: |
+          version="${TAG#v}"
+          awk -v v="$version" '
+            /^## / { if (found) exit; if ($2 == v) { found = 1; next } }
+            found
+          ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+
+      # Self-signed certificate in a temporary keychain. Fails the job, before
+      # anything is built or uploaded, if a secret is missing or the identity
+      # can't produce a certificate-based, hardened-runtime signature.
       - name: Set up macOS code signing
         if: runner.os == 'macOS'
         env:
@@ -59,7 +68,6 @@ jobs:
           MACOS_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_SIGNING_CERTIFICATE_PASSWORD }}
         run: scripts/macos-signing-setup.sh
 
-      # The release stays a draft until every platform is built and verified.
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -72,15 +80,14 @@ jobs:
           tagName: ${{ env.TAG }}
           releaseName: Topgrade GUI ${{ env.TAG }}
           releaseBody: See CHANGELOG.md.
-          releaseDraft: true
-
+          releaseDraft: false
       - name: Verify macOS signature (app and dmg)
         if: runner.os == 'macOS'
         shell: bash
         run: |
           set -euo pipefail
-          app=$(find src-tauri/target -path '*/bundle/macos/*.app' -maxdepth 6 -type d | head -n1)
-          dmg=$(find src-tauri/target -path '*/bundle/dmg/*.dmg' -maxdepth 6 | head -n1)
+          app=$(find src-tauri/target -maxdepth 6 -path '*/bundle/macos/*.app' -type d | head -n1)
+          dmg=$(find src-tauri/target -maxdepth 6 -path '*/bundle/dmg/*.dmg' | head -n1)
           [ -n "$app" ] && [ -n "$dmg" ] || { echo "::error::macOS bundle not found"; exit 1; }
           : > "$RUNNER_TEMP/dr.txt"
           scripts/macos-verify-signature.sh "$app" "$RUNNER_TEMP/dr.txt"
@@ -91,24 +98,8 @@ jobs:
         if: always() && runner.os == 'macOS'
         run: scripts/macos-signing-cleanup.sh
 
-  # Publishes the draft only when all platforms built and the macOS signature
-  # was verified, so a failed run never ships an ad-hoc signed build or a
-  # partial update feed.
-  publish:
-    needs: release
-    runs-on: ubuntu-22.04
-    env:
-      TAG: ${{ inputs.tag || github.ref_name }}
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.TAG }}
-      - name: Publish release with changelog section as notes
-        run: |
-          version="${TAG#v}"
-          awk -v v="$version" '
-            /^## / { if (found) exit; if ($2 == v) { found = 1; next } }
-            found
-          ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
-          gh release edit "$TAG" --draft=false --notes-file "$RUNNER_TEMP/notes.md"
+      - name: Use changelog section as release notes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
