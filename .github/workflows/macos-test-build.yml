@@ -6,8 +6,6 @@ name: macOS test build
 # same one) and compare the printed designated requirement / download the
 # "designated-requirement" artifacts: they must be identical.
 on:
-  push:
-    branches: [feature/xio-55-stable-macos-signing] # TEMPORARY, removed after the first test
   workflow_dispatch:
     inputs:
       ref:
@@ -26,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          ref: ${{ inputs.ref }}
           fetch-depth: 0 # build.rs derives the version from tags
           persist-credentials: false
 
