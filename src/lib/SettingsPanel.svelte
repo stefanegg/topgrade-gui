@@ -1,6 +1,7 @@
 <script lang="ts">
   import changelogSource from "../../CHANGELOG.md?raw";
   import type { Settings, UpdateInfo } from "./run";
+  import SkippedStepsCard from "./SkippedStepsCard.svelte";
   import type { Theme } from "./theme";
 
   const themes: { value: Theme; label: string }[] = [
@@ -19,6 +20,8 @@
     oncheckupdate: () => void;
     oninstallupdate: () => void;
     onchange: (patch: Partial<Settings>) => void;
+    /** The skipped steps changed. */
+    onskippedchange: () => void;
   }
 
   let {
@@ -31,6 +34,7 @@
     oncheckupdate,
     oninstallupdate,
     onchange,
+    onskippedchange,
   }: Props = $props();
 
   interface Release {
@@ -122,6 +126,8 @@
       The options on the Overview page are saved too, and are used by Update everything in the tray menu.
     </p>
   </section>
+
+  <SkippedStepsCard onchange={onskippedchange} />
 
   <section class="card">
     <h2>About</h2>

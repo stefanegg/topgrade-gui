@@ -8,6 +8,7 @@ A desktop wrapper for [topgrade](https://github.com/topgrade-rs/topgrade) (Tauri
 - Shows what was updated after each run: every package with old → new version, grouped into apps, system and firmware, with search and copy
 - Splits the output into steps with status and duration; the full terminal output is one click away
 - Asks for sudo passwords in the app, and says when a restart is needed
+- Skip steps that can't work on your machine (Settings → Skipped steps, or from a failed step's results); saved in topgrade's own config, so terminal runs skip them too
 - Light, dark or system theme
 - Keeps the last 12 runs with their logs and summaries (History)
 - Lives in the tray: last update, Update everything, and a reminder when an update is overdue

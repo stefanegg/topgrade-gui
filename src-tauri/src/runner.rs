@@ -281,7 +281,7 @@ pub fn replay(
 
 /// Shell snippet that runs topgrade. Debug builds honour `TOPGRADE_GUI_BIN`
 /// so `scripts/fake-topgrade.sh` can stand in for it.
-fn topgrade_cmd() -> String {
+pub(crate) fn topgrade_cmd() -> String {
     #[cfg(debug_assertions)]
     if let Ok(bin) = std::env::var("TOPGRADE_GUI_BIN") {
         return format!("'{}'", bin.replace('\'', "'\\''"));
@@ -289,14 +289,21 @@ fn topgrade_cmd() -> String {
     "topgrade".into()
 }
 
-/// `topgrade 17.12.3` → `17.12.3`, via the login shell like the run itself.
-fn topgrade_version() -> Option<String> {
+/// Stdout of `script` run by the login shell, with the same environment as
+/// a run (see `build_command`).
+pub(crate) fn login_shell_output(script: &str) -> Option<String> {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
     let output = std::process::Command::new(shell)
-        .args(["-l", "-i", "-c", &format!("{} --version", topgrade_cmd())])
+        .args(["-l", "-i", "-c", script])
+        .stdin(std::process::Stdio::null())
         .output()
         .ok()?;
-    let text = String::from_utf8_lossy(&output.stdout);
+    Some(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// `topgrade 17.12.3` → `17.12.3`, via the login shell like the run itself.
+fn topgrade_version() -> Option<String> {
+    let text = login_shell_output(&format!("{} --version", topgrade_cmd()))?;
     let version = text.lines().find_map(|l| l.strip_prefix("topgrade "))?;
     Some(version.trim().to_string())
 }

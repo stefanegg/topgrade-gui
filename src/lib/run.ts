@@ -46,6 +46,8 @@ export interface Step {
   updates: UpdateItem[];
   /** Count from tools that don't list names (npm, incl. dependencies). */
   unlistedCount: number | null;
+  /** Name in topgrade's summary (`npm` for "Node Package Manager"). */
+  resultName: string | null;
 }
 
 export interface RunTotals {

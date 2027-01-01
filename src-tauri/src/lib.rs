@@ -6,6 +6,8 @@ mod parser;
 mod runner;
 mod settings;
 mod sources;
+mod steps;
+mod topgrade_config;
 mod tray;
 mod updater;
 mod window_state;
@@ -121,6 +123,44 @@ async fn run_checks(app: AppHandle, steps: Vec<String>) -> Result<checks::Checks
     let found = result.map_err(|e| e.to_string())?;
     let _ = checks::save(&app.state::<AppState>().data_dir, &found);
     Ok(found)
+}
+
+/// Step headers of the last dry run, to mark steps found on this machine.
+fn detected_steps(state: &AppState) -> Vec<String> {
+    sources::load(&state.data_dir)
+        .map(|s| s.names)
+        .unwrap_or_default()
+}
+
+/// Topgrade's steps and which ones its config skips (`[misc] disable`).
+#[tauri::command]
+async fn get_skipped_steps(app: AppHandle) -> Result<steps::SkippedSteps, String> {
+    let detected = detected_steps(&app.state::<AppState>());
+    tauri::async_runtime::spawn_blocking(move || steps::load(&detected))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Adds `id` to topgrade's `[misc] disable` (or removes it).
+#[tauri::command]
+async fn set_step_skipped(
+    app: AppHandle,
+    id: String,
+    skipped: bool,
+) -> Result<steps::SkippedSteps, String> {
+    let detected = detected_steps(&app.state::<AppState>());
+    tauri::async_runtime::spawn_blocking(move || steps::set(&id, skipped, &detected))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The step identifier behind a run's step, to offer skipping it.
+#[tauri::command]
+async fn find_step(summary: Option<String>, step: String) -> Option<steps::StepRef> {
+    tauri::async_runtime::spawn_blocking(move || steps::find(summary.as_deref(), &step))
+        .await
+        .ok()
+        .flatten()
 }
 
 /// Semver derived from git tags at build time (see build.rs).
@@ -246,6 +286,9 @@ pub fn run() {
             detect_sources,
             get_checks,
             run_checks,
+            get_skipped_steps,
+            set_step_skipped,
+            find_step,
             replay_fixture
         ])
         .build(tauri::generate_context!())

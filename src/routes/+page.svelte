@@ -281,6 +281,21 @@
     await runChecks();
   }
 
+  let redetect = false;
+
+  /** Skipped steps changed: topgrade now runs different steps. Changes
+   *  during a detection trigger one more. */
+  async function skippedStepsChanged() {
+    if (detecting) {
+      redetect = true;
+      return;
+    }
+    do {
+      redetect = false;
+      await refreshSources();
+    } while (redetect);
+  }
+
   async function runChecks() {
     if (!sources || checking) return;
     checking = true;
@@ -347,6 +362,7 @@
           marker: term.registerMarker(0) ?? null,
           updates: [],
           unlistedCount: null,
+          resultName: null,
         });
         break;
       }
@@ -359,6 +375,7 @@
         if (step) {
           step.state = e.status;
           step.reason = e.reason;
+          step.resultName = e.name;
         } else {
           unmatched.push({ name: e.name, status: e.status, reason: e.reason });
         }
@@ -687,6 +704,7 @@
         oninstallupdate={installUpdate}
         {installing}
         onchange={updateSettings}
+        onskippedchange={skippedStepsChanged}
       />
     {:else if phase === "home"}
       <Home
@@ -753,6 +771,7 @@
         onshowlog={() => logPath && revealItemInDir(logPath)}
         onshowterminal={() => setTerminalOpen(true)}
         onselect={jumpTo}
+        onskipped={skippedStepsChanged}
       />
     {/if}
   </main>
