@@ -6,6 +6,9 @@ The app shows this file in Settings.
 
 ## Unreleased
 
+### Changed
+- macOS releases are now signed with a stable self-signed certificate instead of an ad-hoc signature, so the app keeps the same identity across updates and macOS no longer adds a new App Management entry (or shows the "prevented from modifying apps" warning) after each update. One-time step when moving to the first such release: see README ("macOS code signing").
+
 ## 0.9.0 - 2027-01-01
 
 ### Added
