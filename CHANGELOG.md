@@ -6,6 +6,8 @@ The app shows this file in Settings.
 
 ## Unreleased
 
+## 0.9.0 - 2027-01-01
+
 ### Added
 - Skipped steps in Settings: turn individual Topgrade steps off and back on, picked from the steps Topgrade supports (those found on this computer first). The choice is saved in Topgrade's own config (`[misc] disable`), so runs from a terminal skip them too; comments and other settings in the file are kept, and a config file with errors is reported instead of changed.
 - When a step fails, the results offer to skip it from now on (with Undo).
