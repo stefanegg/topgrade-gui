@@ -10,6 +10,7 @@
     type Category,
   } from "./changes";
   import StepList from "./StepList.svelte";
+  import { findStep, setStepSkipped, type StepRef } from "./steps";
 
   interface Props {
     steps: Step[];
@@ -33,6 +34,8 @@
     onshowlog: () => void;
     onshowterminal: () => void;
     onselect: (step: Step) => void;
+    /** A step was skipped (or un-skipped) from here. */
+    onskipped: () => void;
   }
 
   let {
@@ -52,6 +55,7 @@
     onshowlog,
     onshowterminal,
     onselect,
+    onskipped,
   }: Props = $props();
 
   let changes = $derived(
@@ -139,6 +143,54 @@
     }
   }
 
+  /** Failed steps that can be skipped from now on, by step name. */
+  let skippable = $state<Record<string, StepRef>>({});
+  /** Identifiers skipped from here, to offer Undo. */
+  let skippedIds = $state<string[]>([]);
+  let skipBusy = $state(false);
+  let skipError = $state("");
+  const lookedUp = new Set<string>();
+
+  /** Failed top-level steps, and failed results without a step header. */
+  let failedNames = $derived([
+    ...failed.filter((s) => s.group === null).map((s) => ({ summary: s.resultName, step: s.name })),
+    ...unmatched.filter((u) => u.status === "failed").map((u) => ({ summary: u.name, step: u.name })),
+  ]);
+
+  $effect(() => {
+    if (loading) return;
+    for (const { summary, step } of failedNames) {
+      if (lookedUp.has(step)) continue;
+      lookedUp.add(step);
+      findStep(summary, step)
+        .then((ref) => {
+          if (!ref) return;
+          skippable[step] = ref;
+          if (ref.skipped && !skippedIds.includes(ref.id)) skippedIds = [...skippedIds, ref.id];
+        })
+        .catch(() => {});
+    }
+  });
+
+  /** One offer per step identifier (Brew (ARM) and Brew (Intel) are one step). */
+  let offers = $derived(
+    Object.values(skippable).filter((ref, i, all) => all.findIndex((r) => r.id === ref.id) === i),
+  );
+
+  async function skipStep(ref: StepRef, skip: boolean) {
+    skipBusy = true;
+    skipError = "";
+    try {
+      await setStepSkipped(ref.id, skip);
+      skippedIds = skip ? [...skippedIds, ref.id] : skippedIds.filter((id) => id !== ref.id);
+      onskipped();
+    } catch (e) {
+      skipError = String(e);
+    } finally {
+      skipBusy = false;
+    }
+  }
+
   $effect(() => {
     // Problems are easiest to understand from the step list.
     if (failed.length > 0) showSteps = true;
@@ -198,6 +250,25 @@
     <div class="note bad">
       <strong>{failed.length === 1 ? "1 step failed" : `${failed.length} steps failed`}:</strong>
       {joinNames(failed.map((s) => sourceName(s.name)))}. Their output is in the terminal below.
+      {#if offers.length > 0}
+        <div class="skip-offers">
+          {#each offers as ref (ref.id)}
+            {#if skippedIds.includes(ref.id)}
+              <span>
+                Topgrade skips {ref.label} from now on, also in a terminal. You can turn it back on in Settings.
+                <button class="link-button" disabled={skipBusy} onclick={() => skipStep(ref, false)}>
+                  {ref.skipped ? "Run it again" : "Undo"}
+                </button>
+              </span>
+            {:else}
+              <button class="btn" disabled={skipBusy} onclick={() => skipStep(ref, true)}>
+                Skip {ref.label} from now on
+              </button>
+            {/if}
+          {/each}
+        </div>
+        {#if skipError}<p class="skip-error">{skipError}</p>{/if}
+      {/if}
     </div>
   {/if}
   {#if degraded}
@@ -437,6 +508,21 @@
     background: var(--danger-soft);
     border-color: var(--danger-border);
     color: var(--text);
+  }
+
+  .skip-offers {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin-top: 10px;
+  }
+
+  .skip-error {
+    margin: 8px 0 0;
+    white-space: pre-wrap;
+    font-family: ui-monospace, Menlo, monospace;
+    font-size: 12px;
   }
 
   .filters {

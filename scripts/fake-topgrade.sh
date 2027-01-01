@@ -4,13 +4,29 @@
 # TOPGRADE_GUI_BIN points here:
 #   TOPGRADE_GUI_BIN="$PWD/scripts/fake-topgrade.sh" pnpm tauri dev
 # DELAY=<seconds> sets the pause before each prompt (default 6).
+# Its "Hermes Agent" step fails like the real one on a Mac, unless
+# `hermes_agent` is in `[misc] disable` of topgrade's config (Settings →
+# Skipped steps).
 
 if [ "$1" = "--version" ]; then
   echo "topgrade 0.0.0-fake"
   exit 0
 fi
 
+# Settings asks for the step list with an invalid --disable; the fake has
+# none, so the app falls back to its built-in list.
+if [ "$1" = "--disable" ]; then
+  echo "error: invalid value '$2' for '--disable <STEP>...'" >&2
+  exit 2
+fi
+
 delay=${DELAY:-6}
+config="${XDG_CONFIG_HOME:-$HOME/.config}/topgrade.toml"
+[ -f "$config" ] || config="${XDG_CONFIG_HOME:-$HOME/.config}/topgrade/topgrade.toml"
+skip_hermes=
+if [ -f "$config" ] && sed -n '/^\[misc\]/,/^\[/p' "$config" | grep -q '^disable *=.*"hermes_agent"'; then
+  skip_hermes=1
+fi
 
 header() {
   printf '\n── %s - %s ──────────────────────────────────────────────────\n\n' "$(date +%H:%M:%S)" "$1"
@@ -42,7 +58,18 @@ printf 'Retry? (y)es/(N)o/(s)hell/(q)uit '
 read -r _
 echo
 
+if [ -z "$skip_hermes" ]; then
+  header "Hermes Agent"
+  echo "Command failed: \`hermes update\`"
+  echo "\`hermes\` failed: exit status: 2"
+  sleep "$delay"
+  printf 'Retry? (y)es/(N)o/(s)hell/(q)uit '
+  read -r _
+  echo
+fi
+
 header "Summary"
 echo "System update: OK"
 echo "Fake packages: OK"
 echo "Flaky step: FAILED"
+if [ -z "$skip_hermes" ]; then echo "Hermes Agent: FAILED"; fi
